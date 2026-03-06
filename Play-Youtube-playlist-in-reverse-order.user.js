@@ -94,6 +94,8 @@
     let miniplayerActive = false;
     let miniplayerFlag = false;
     let playerListenersAdded = false;
+    let rafId = null;
+    let nearEndLogged = false;
 
     // --- Build button using DOM APIs only (no innerHTML) ---
     const svgNS = "http://www.w3.org/2000/svg";
@@ -178,7 +180,6 @@
     // --- Init ---
     function init() {
         function observerCallback() {
-            debugLog('Observer triggered!');
             start();
         }
         const playlistObserver = new MutationObserver(observerCallback);
@@ -190,6 +191,7 @@
             playPrevious = false;
             setCookie('pytplir_playPrevious', playPrevious);
         }
+        debugLog('Script initialized, autoplay ' + (playPrevious ? 'REVERSED' : 'normal'));
         start();
     }
 
@@ -212,17 +214,14 @@
     }
 
     function addButton() {
-        debugLog('addButton start');
         const locations = qsa(selectors.buttonLocation);
-        debugLog('Found buttonLocation elements:', locations.length);
         for (const loc of locations) {
             if (!loc.querySelector('#pytplir_div')) {
                 loc.appendChild(cloneButton(btn_div));
                 updateButtonState();
-                debugLog('button added');
+                debugLog('Button added to playlist');
             }
         }
-        debugLog('addButton finish');
     }
 
     function updateButtonState() {
@@ -236,40 +235,56 @@
         const ctx = miniplayerActive ? selectors.miniplayerDiv : selectors.content;
         const btn = qs(ctx + ' #pytplir_btn');
         if (btn) btn.setAttribute('activated', playPrevious);
-        debugLog(btn);
     }
 
     function start() {
         addButton();
-        debugLog('playerListenersAdded = ' + playerListenersAdded);
         if (!playerListenersAdded) {
             withQuery(selectors.player, true, (els) => {
                 player = els[0];
-                player.addEventListener('timeupdate', checkTime);
-                player.addEventListener('ended', onEnded);
                 player.addEventListener('play', addButton);
+                player.addEventListener('play', startPolling);
+                player.addEventListener('pause', stopPolling);
+                player.addEventListener('ended', stopPolling);
                 playerListenersAdded = true;
+                debugLog('Player listeners initialized');
+                startPolling(); // Start polling immediately if already playing
             });
+        }
+    }
+
+    // Polling loop using requestAnimationFrame - not throttled in fullscreen
+    let lastCheckTime = 0;
+    function pollTime(timestamp) {
+        if (player && !player.paused && !player.ended) {
+            const timeLeft = player.duration - player.currentTime;
+            // Check frequently when near end, otherwise throttle to ~10fps
+            const checkInterval = timeLeft < 10 ? 0 : 100;
+
+            if (timestamp - lastCheckTime >= checkInterval) {
+                checkTime();
+                lastCheckTime = timestamp;
+            }
+            rafId = requestAnimationFrame(pollTime);
+        }
+    }
+
+    function startPolling() {
+        if (rafId === null && player && !player.paused) {
+            rafId = requestAnimationFrame(pollTime);
+        }
+    }
+
+    function stopPolling() {
+        if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
         }
     }
 
     function isMiniplayerActive() {
         const attrs = ['miniplayer-is-active', 'miniplayer-active_', 'miniplayer-active'];
         return attrs.some(a => ytdApp.hasAttribute(a));
-    }
-
-    // Fired when video ends - reliable fallback for fullscreen where timeupdate is throttled
-    function onEnded() {
-        debugLog('onEnded fired');
-        if (!playPrevious) return;
-        const videoPlayer = qs(selectors.videoPlayer);
-        if (!videoPlayer || videoPlayer.classList.contains('ad-showing')) return;
-        if (getVidNum()[0] === '1') return;
-        if (!redirectFlag) {
-            redirectFlag = true;
-            redirect();
-            setTimeout(() => { redirectFlag = false; }, 1000);
-        }
     }
 
     function checkTime() {
@@ -283,16 +298,24 @@
             : qs(selectors.playlistVideos);
         const playlistVisible = playlistHeaderEl && isVisible(playlistHeaderEl.parentElement);
 
-        if (!playlistVisible) return;
-        if (noButton) {
-            debugLog('failsafe: adding button');
+        // Only check button if playlist UI is visible
+        if (playlistVisible && noButton) {
+            debugLog('Failsafe: adding button');
             addButton();
         }
 
-        debugLog('checkTime: miniplayer: ' + miniplayerActive + ', button == ' + !noButton);
-
         const timeLeft = player.duration - player.currentTime;
         const videoPlayer = qs(selectors.videoPlayer);
+        if (!videoPlayer) return;
+
+        // Log once when entering near-end phase
+        if (timeLeft < 5 && !nearEndLogged) {
+            nearEndLogged = true;
+            debugLog('Entering end phase: ' + timeLeft.toFixed(1) + 's remaining (playlist visible: ' + playlistVisible + ')');
+        }
+        if (timeLeft >= 5) {
+            nearEndLogged = false; // Reset for next video
+        }
 
         const redirectTime = miniplayerActive ? redirectWhenTimeLeft_miniplayer : redirectWhenTimeLeft;
         const shuffleContext = miniplayerActive ? selectors.playlistButtonsMiniplayer : selectors.playlistButtons;
@@ -313,8 +336,6 @@
             miniplayerFlag = miniplayerActive;
         }
 
-        if (!videoPlayer) return;
-
         let shuffleEnabled = false;
         try {
             shuffleEnabled = shuffle && shuffle.getAttribute('aria-pressed') === 'true';
@@ -322,13 +343,17 @@
 
         if (timeLeft < redirectTime && !redirectFlag && playPrevious && !shuffleEnabled
                 && !player.hasAttribute('loop') && !videoPlayer.classList.contains('ad-showing')) {
+            debugLog('Redirecting to previous video (timeLeft: ' + timeLeft.toFixed(2) + 's)');
             player.pause();
             player.currentTime -= 2;
 
-            if (getVidNum()[0] !== '1') {
+            const vidNum = getVidNum()[0];
+            if (vidNum !== '1') {
                 redirectFlag = true;
                 redirect();
                 setTimeout(() => { redirectFlag = false; }, 1000);
+            } else {
+                debugLog('Already at first video, not redirecting');
             }
         }
     }
@@ -337,14 +362,19 @@
         const isMini = ytdApp.hasAttribute('miniplayer-active') || ytdApp.hasAttribute('miniplayer-active_');
         const sel = isMini ? selectors.playlistVideosMiniplayer : selectors.playlistVideos;
         const all = qsa(sel);
-        const visible = all.find(el => isVisible(el.parentElement));
-        const text = visible ? visible.innerText : '1 / 1';
+        // Don't check visibility - in fullscreen the elements exist but are hidden
+        const elem = all.length > 0 ? all[0] : null;
+        const text = elem ? elem.innerText : '1 / 1';
         return text.split(' / ');
     }
 
     function redirect() {
         const prev = getPreviousURL();
-        if (prev) prev.click();
+        if (prev) {
+            prev.click();
+        } else {
+            debugLog('ERROR: Could not find previous video element');
+        }
     }
 
     function getPreviousURL() {
