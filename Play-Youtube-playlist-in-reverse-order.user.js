@@ -188,6 +188,8 @@
 
         // YouTube switches pages without reloading, so refresh the button on each navigation
         document.addEventListener('yt-navigate-finish', addButton);
+        // The playlist menu renders lazily (and may be re-rendered), so don't rely on playback to retry
+        setInterval(addButton, 500);
         debugLog('Script initialized');
         start();
     }
