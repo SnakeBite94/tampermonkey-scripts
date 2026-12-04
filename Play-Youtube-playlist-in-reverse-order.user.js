@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Play Youtube playlist in reverse order
 // @namespace    https://github.com/Dragosarus/Userscripts/
-// @version      7.92-nojquery
+// @version      7.93-nojquery
 // @description  Adds button for loading the previous video in a YT playlist (jQuery-free rewrite for Firefox CSP compat)
 // @author       Dragosarus (rewrite: no jQuery)
 // @match        http://www.youtube.com/*
@@ -88,7 +88,7 @@
     // --- State ---
     const ytdApp = document.querySelector('ytd-app');
     let player;
-    let playPrevious;
+    const storageKey = 'pytplir_reversedPlaylists';
     let redirectFlag = false;
     let shuffle;
     let miniplayerActive = false;
@@ -186,12 +186,9 @@
         const observerOptions = {subtree: true, childList: true, characterData: true};
         initObserver(playlistObserver, observerOptions);
 
-        playPrevious = getCookie('pytplir_playPrevious');
-        if (playPrevious === '') {
-            playPrevious = false;
-            setCookie('pytplir_playPrevious', playPrevious);
-        }
-        debugLog('Script initialized, autoplay ' + (playPrevious ? 'REVERSED' : 'normal'));
+        // YouTube switches pages without reloading, so refresh the button on each navigation
+        document.addEventListener('yt-navigate-finish', addButton);
+        debugLog('Script initialized');
         start();
     }
 
@@ -208,9 +205,14 @@
     }
 
     function onButtonClick() {
-        playPrevious = !playPrevious;
-        setCookie('pytplir_playPrevious', playPrevious);
+        const id = getPlaylistId();
+        if (!id) {
+            debugLog('ERROR: Could not determine playlist ID');
+            return;
+        }
+        setReversed(id, !isReversed(id));
         updateButtonState();
+        debugLog('Playlist ' + id + ': autoplay ' + (isReversed(id) ? 'REVERSED' : 'normal'));
     }
 
     function addButton() {
@@ -218,23 +220,24 @@
         for (const loc of locations) {
             if (!loc.querySelector('#pytplir_div')) {
                 loc.appendChild(cloneButton(btn_div));
-                updateButtonState();
                 debugLog('Button added to playlist');
             }
         }
+        updateButtonState(); // the playlist may have changed even if the button already exists
     }
 
     function updateButtonState() {
+        const reversed = isReversed(getPlaylistId());
         for (const el of qsa('polygon[id=pytplir_arrow_up]')) {
-            el.setAttribute('style', 'fill:' + (playPrevious ? activeColor : inactiveColor));
+            el.setAttribute('style', 'fill:' + (reversed ? activeColor : inactiveColor));
         }
         for (const el of qsa('polygon[id=pytplir_arrow_down]')) {
-            el.setAttribute('style', 'fill:' + (playPrevious ? inactiveColor : activeColor));
+            el.setAttribute('style', 'fill:' + (reversed ? inactiveColor : activeColor));
         }
         miniplayerActive = isMiniplayerActive();
         const ctx = miniplayerActive ? selectors.miniplayerDiv : selectors.content;
         const btn = qs(ctx + ' #pytplir_btn');
-        if (btn) btn.setAttribute('activated', playPrevious);
+        if (btn) btn.setAttribute('activated', reversed);
     }
 
     function start() {
@@ -341,7 +344,7 @@
             shuffleEnabled = shuffle && shuffle.getAttribute('aria-pressed') === 'true';
         } catch(e) {}
 
-        if (timeLeft < redirectTime && !redirectFlag && playPrevious && !shuffleEnabled
+        if (timeLeft < redirectTime && !redirectFlag && isReversed(getPlaylistId()) && !shuffleEnabled
                 && !player.hasAttribute('loop') && !videoPlayer.classList.contains('ad-showing')) {
             debugLog('Redirecting to previous video (timeLeft: ' + timeLeft.toFixed(2) + 's)');
             player.pause();
@@ -404,21 +407,34 @@
         if (debug) console.log('pytplir:', ...args);
     }
 
-    function setCookie(cname, cvalue) {
-        document.cookie = cname + '=' + cvalue + ';sameSite=lax;path=www.youtube.com/watch';
+    function getPlaylistId() {
+        const mini = isMiniplayerActive();
+        if (!mini && location.pathname === '/watch') {
+            return new URLSearchParams(location.search).get('list');
+        }
+        // In the miniplayer the URL belongs to the page being browsed, so read the playing item's link
+        const ctx = qs(mini ? selectors.miniplayerDiv : selectors.content);
+        const link = ctx && ctx.querySelector(selectors.playlistCurrentVideo + ' a[href*="list="]');
+        return link ? new URL(link.href, location.origin).searchParams.get('list') : null;
     }
 
-    function getCookie(cname) {
-        const name = cname + '=';
-        const ca = decodeURIComponent(document.cookie).split(';');
-        for (let c of ca) {
-            c = c.trim();
-            if (c.indexOf(name) === 0) {
-                const val = c.substring(name.length);
-                return val === 'true' ? true : val === 'false' ? false : val;
-            }
+    function getReversedPlaylists() {
+        try {
+            const list = JSON.parse(localStorage.getItem(storageKey));
+            return Array.isArray(list) ? list : [];
+        } catch (e) {
+            return [];
         }
-        return '';
+    }
+
+    function isReversed(id) {
+        return !!id && getReversedPlaylists().includes(id);
+    }
+
+    function setReversed(id, reversed) {
+        const list = getReversedPlaylists().filter(x => x !== id);
+        if (reversed) list.push(id);
+        localStorage.setItem(storageKey, JSON.stringify(list));
     }
 
     if (document.readyState === 'loading') {
