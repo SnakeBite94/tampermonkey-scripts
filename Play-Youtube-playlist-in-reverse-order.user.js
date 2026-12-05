@@ -177,11 +177,56 @@
     btn_svg.addEventListener('mouseenter', () => btn_div.querySelector('#pytplir_tt_fadein').beginElement());
     btn_svg.addEventListener('mouseleave', () => btn_div.querySelector('#pytplir_tt_fadeout').beginElement());
 
+    // --- "Scroll to current video" button ---
+    function createScrollButton() {
+        const svg = document.createElementNS(svgNS, 'svg');
+        setAttrs(svg, [
+            ['width','40'],['height','40'],['id','pytplir_scroll_btn'],
+            ['style','cursor: pointer; display: block;']
+        ]);
+
+        const title = document.createElementNS(svgNS, 'title');
+        title.textContent = 'Scroll to current video';
+
+        const background = bg_circle.cloneNode(true); // same click flash as the order button
+
+        const crosshair = document.createElementNS(svgNS, 'path');
+        setAttrs(crosshair, [
+            ['d','M13 20a7 7 0 1 0 14 0a7 7 0 1 0 -14 0 M20 9v4 M20 27v4 M9 20h4 M27 20h4'],
+            ['style','fill: none; stroke: ' + inactiveColor + '; stroke-width: 2;']
+        ]);
+
+        const dot = document.createElementNS(svgNS, 'circle');
+        setAttrs(dot, [['cx','20'],['cy','20'],['r','2.5'],
+            ['style','fill: ' + inactiveColor + ';']]);
+
+        svg.append(title, background, crosshair, dot);
+        svg.addEventListener('click', () => {
+            background.querySelector('animate').beginElement();
+            scrollToCurrentVideo(svg);
+        });
+        return svg;
+    }
+
+    function scrollToCurrentVideo(button) {
+        // Stay within the panel holding the button (watch page and miniplayer each have their own)
+        const panel = button.closest('ytd-playlist-panel-renderer');
+        const current = panel && panel.querySelector(selectors.playlistCurrentVideo);
+        if (!current) {
+            debugLog('ERROR: Could not find current video element');
+            return;
+        }
+        // Scroll only the list; scrollIntoView() would move the whole page too
+        const list = current.parentElement;
+        const offset = current.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        list.scrollBy({top: offset - (list.clientHeight - current.offsetHeight) / 2, behavior: 'smooth'});
+    }
+
     // Hover circle like on YouTube's own buttons, following the light/dark theme
     function addStyle() {
         const style = document.createElement('style');
-        style.textContent = '#pytplir_btn { border-radius: 50%; }'
-            + '#pytplir_btn:hover {'
+        style.textContent = '#pytplir_btn, #pytplir_scroll_btn { border-radius: 50%; }'
+            + '#pytplir_btn:hover, #pytplir_scroll_btn:hover {'
             + ' background: color-mix(in srgb, var(--yt-spec-text-primary, #0f0f0f) 20%, transparent); }';
         document.head.appendChild(style);
     }
@@ -232,6 +277,7 @@
         for (const loc of locations) {
             if (!loc.querySelector('#pytplir_div')) {
                 loc.appendChild(cloneButton(btn_div));
+                loc.appendChild(createScrollButton());
                 debugLog('Button added to playlist');
             }
         }
