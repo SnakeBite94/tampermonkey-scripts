@@ -18,7 +18,7 @@
     const skipUnplayable = true;
 
     const activeColor = "rgb(64,166,255)";
-    const inactiveColor = "rgb(144,144,144)";
+    const inactiveColor = "var(--yt-spec-text-primary, rgb(15,15,15))";
     const circleColor = "rgb(144,144,144)";
     const ttBGColor = "rgb(100,100,100)";
     const ttTextColor = "rgb(237,240,243)";
@@ -119,15 +119,15 @@
     bg_circle.appendChild(bg_circle_anim);
 
     const arrow_up = document.createElementNS(svgNS, 'polygon');
-    setAttrs(arrow_up, [['points','17,19 17,17 13,17 20,11 27,17 23,17 23,19'],['id','pytplir_arrow_up']]);
+    setAttrs(arrow_up, [['points','15.5,11 20.5,16 19.1,17.4 16.5,14.8 16.5,29 14.5,29 14.5,14.8 11.9,17.4 10.5,16'],['id','pytplir_arrow_up']]);
 
     const arrow_down = document.createElementNS(svgNS, 'polygon');
-    setAttrs(arrow_down, [['points','17,21 17,23 13,23 20,29 27,23 23,23 23,21'],['id','pytplir_arrow_down']]);
+    setAttrs(arrow_down, [['points','24.5,29 19.5,24 20.9,22.6 23.5,25.2 23.5,11 25.5,11 25.5,25.2 28.1,22.6 29.5,24'],['id','pytplir_arrow_down']]);
 
     const btn_svg = document.createElementNS(svgNS, 'svg');
     setAttrs(btn_svg, [
         ['xmlns',svgNS],['viewbox','0 0 40 40'],['width','40'],['height','40'],
-        ['style','cursor: pointer; margin-left: 8px;'],['id','pytplir_btn']
+        ['style','cursor: pointer; display: block;'],['id','pytplir_btn']
     ]);
     btn_svg.appendChild(bg_circle);
     btn_svg.appendChild(arrow_up);
@@ -157,7 +157,7 @@
     const tt_svg = document.createElementNS(svgNS, 'svg');
     setAttrs(tt_svg, [
         ['viewbox','0 0 100 34'],['xmlns',svgNS],['width','100'],['height','34'],
-        ['style','padding-left: 10px; fill:' + ttBGColor + '; position:absolute; top:13px; left:-32px; z-index:100; opacity:0.0;'],
+        ['style','padding-left: 10px; fill:' + ttBGColor + '; position:absolute; top:13px; left:-40px; z-index:100; opacity:0.0;'],
         ['id','pytplir_tt']
     ]);
     tt_svg.appendChild(tt_rect);
@@ -177,8 +177,18 @@
     btn_svg.addEventListener('mouseenter', () => btn_div.querySelector('#pytplir_tt_fadein').beginElement());
     btn_svg.addEventListener('mouseleave', () => btn_div.querySelector('#pytplir_tt_fadeout').beginElement());
 
+    // Hover circle like on YouTube's own buttons, following the light/dark theme
+    function addStyle() {
+        const style = document.createElement('style');
+        style.textContent = '#pytplir_btn { border-radius: 50%; }'
+            + '#pytplir_btn:hover {'
+            + ' background: color-mix(in srgb, var(--yt-spec-text-primary, #0f0f0f) 20%, transparent); }';
+        document.head.appendChild(style);
+    }
+
     // --- Init ---
     function init() {
+        addStyle();
         function observerCallback() {
             start();
         }
