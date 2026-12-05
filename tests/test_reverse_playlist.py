@@ -75,10 +75,7 @@ def open_third_video(page, host):
     page.wait_for_selector("#pytplir_btn", state="visible", timeout=30000)
 
 
-def run(browser, name, host, **context_args):
-    print(f"--- {name}", flush=True)
-    mobile = host.startswith("m.")
-    failed_before = len(failures)
+def new_page(browser, **context_args):
     context = browser.new_context(locale="en-US", bypass_csp=True, **context_args)
     # Skips the EU cookie consent page
     context.add_cookies([{"name": "SOCS", "value": "CAI", "domain": ".youtube.com", "path": "/"}])
@@ -86,6 +83,41 @@ def run(browser, name, host, **context_args):
     page = context.new_page()
     log = []
     page.on("console", lambda m: log.append(m.text) if "pytplir" in m.text else None)
+    return context, page, log
+
+
+def run_fullscreen(browser, host, **context_args):
+    """Two videos in a row, in fullscreen, starting with the playlist panel closed."""
+    print("--- mobile fullscreen", flush=True)
+    failed_before = len(failures)
+    context, page, log = new_page(browser, **context_args)
+    open_third_video(page, host)
+    page.locator("#pytplir_btn:visible").click()
+    page.click('button[aria-label="Hide playlist videos"]')
+    button = page.locator('button[aria-label="Enter full screen"]:visible')
+    for _ in range(5):  # a tap toggles the player controls
+        page.wait_for_timeout(1000)
+        if button.count():
+            break
+        page.locator("video.html5-main-video").tap(force=True)
+    button.click()
+    page.wait_for_function("document.fullscreenElement !== null")
+
+    check("fullscreen, panel closed: 3 goes straight to 2", play_to_end(page)[1:] == [2])
+    check("fullscreen: the next one, 2, goes straight to 1", play_to_end(page)[1:] == [1])
+    check("still fullscreen", page.evaluate(
+        "!!document.fullscreenElement?.contains(document.querySelector('video.html5-main-video'))"))
+
+    if len(failures) > failed_before:
+        print("  last script messages:", *log[-8:], sep="\n    ")
+    context.close()
+
+
+def run(browser, name, host, **context_args):
+    print(f"--- {name}", flush=True)
+    mobile = host.startswith("m.")
+    failed_before = len(failures)
+    context, page, log = new_page(browser, **context_args)
 
     open_third_video(page, host)
     page.evaluate("window.sameDocument = true")
@@ -119,8 +151,9 @@ def run(browser, name, host, **context_args):
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="msedge", headless=True,
                                 args=["--autoplay-policy=no-user-gesture-required", "--mute-audio"])
-    run(browser, "mobile", "m.youtube.com", user_agent=MOBILE_UA,
-        viewport={"width": 412, "height": 860}, is_mobile=True, has_touch=True)
+    phone = dict(user_agent=MOBILE_UA, viewport={"width": 412, "height": 860}, is_mobile=True, has_touch=True)
+    run(browser, "mobile", "m.youtube.com", **phone)
+    run_fullscreen(browser, "m.youtube.com", **phone)
     run(browser, "desktop", "www.youtube.com", viewport={"width": 1400, "height": 900})
     browser.close()
 

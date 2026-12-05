@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Play Youtube playlist in reverse order
 // @namespace    https://github.com/Dragosarus/Userscripts/
-// @version      8.0
+// @version      8.1
 // @description  Adds button for loading the previous video in a YT playlist (jQuery-free rewrite for Firefox CSP compat)
 // @author       Dragosarus (rewrite: no jQuery)
 // @updateURL    https://raw.githubusercontent.com/SnakeBite94/tampermonkey-scripts/main/Play-Youtube-playlist-in-reverse-order.user.js
@@ -349,6 +349,8 @@
     // Polling loop using requestAnimationFrame - not throttled in fullscreen
     let lastCheckTime = 0;
     function pollTime(timestamp) {
+        // Cleared first: a video swap can pause without a 'pause' event, and the next 'play' must restart the loop
+        rafId = null;
         if (player && !player.paused && !player.ended) {
             const timeLeft = player.duration - player.currentTime;
             // Check frequently when near end, otherwise throttle to ~10fps
