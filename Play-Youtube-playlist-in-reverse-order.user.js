@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         Play Youtube playlist in reverse order
 // @namespace    https://github.com/Dragosarus/Userscripts/
-// @version      8.1
+// @version      8.2
 // @description  Adds button for loading the previous video in a YT playlist (jQuery-free rewrite for Firefox CSP compat)
 // @author       Dragosarus (rewrite: no jQuery)
+// @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MCA0MCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48cmVjdCB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHJ4PSI5IiBmaWxsPSIjMjEyMTIxIi8+PHBvbHlnb24gZmlsbD0iIzQwYTZmZiIgcG9pbnRzPSIxNS41LDExIDIwLjUsMTYgMTkuMSwxNy40IDE2LjUsMTQuOCAxNi41LDI5IDE0LjUsMjkgMTQuNSwxNC44IDExLjksMTcuNCAxMC41LDE2Ii8+PHBvbHlnb24gZmlsbD0iI2ZmZiIgcG9pbnRzPSIyNC41LDI5IDE5LjUsMjQgMjAuOSwyMi42IDIzLjUsMjUuMiAyMy41LDExIDI1LjUsMTEgMjUuNSwyNS4yIDI4LjEsMjIuNiAyOS41LDI0Ii8+PC9zdmc+
 // @updateURL    https://raw.githubusercontent.com/SnakeBite94/tampermonkey-scripts/main/Play-Youtube-playlist-in-reverse-order.user.js
 // @downloadURL  https://raw.githubusercontent.com/SnakeBite94/tampermonkey-scripts/main/Play-Youtube-playlist-in-reverse-order.user.js
 // @match        http://www.youtube.com/*
