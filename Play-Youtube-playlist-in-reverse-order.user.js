@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         Play Youtube playlist in reverse order
 // @namespace    https://github.com/Dragosarus/Userscripts/
-// @version      7.94
+// @version      8.0
 // @description  Adds button for loading the previous video in a YT playlist (jQuery-free rewrite for Firefox CSP compat)
 // @author       Dragosarus (rewrite: no jQuery)
 // @updateURL    https://raw.githubusercontent.com/SnakeBite94/tampermonkey-scripts/main/Play-Youtube-playlist-in-reverse-order.user.js
 // @downloadURL  https://raw.githubusercontent.com/SnakeBite94/tampermonkey-scripts/main/Play-Youtube-playlist-in-reverse-order.user.js
 // @match        http://www.youtube.com/*
 // @match        https://www.youtube.com/*
+// @match        https://m.youtube.com/*
 // @grant        none
 // @noframes
 // ==/UserScript==
@@ -27,6 +28,8 @@
 
     const debug = true;
 
+    const isMobile = location.hostname === 'm.youtube.com';
+
     const selectors = {
         "buttonLocation":            "#playlist-action-menu #top-level-buttons-computed",
         "content":                   "#content",
@@ -43,6 +46,17 @@
         "timestamp":                 "span.ytd-thumbnail-overlay-time-status-renderer",
         "videoPlayer":               ".html5-video-player"
     };
+
+    // The mobile site has different markup; it has no miniplayer or shuffle button to look for
+    if (isMobile) {
+        Object.assign(selectors, {
+            "buttonLocation":       ".playlist-engagement-panel-top-level-buttons",
+            "content":              "ytm-app",
+            "playlistCurrentVideo": "ytm-playlist-panel-video-renderer[aria-selected='true']",
+            "playlistVideos":       ".playlist-engagement-panel-list-count",
+            "timestamp":            ".ytmThumbnailOverlayTimeStatusRendererHost"
+        });
+    }
 
     // --- Helpers ---
 
@@ -212,14 +226,14 @@
 
     function scrollToCurrentVideo(button) {
         // Stay within the panel holding the button (watch page and miniplayer each have their own)
-        const panel = button.closest('ytd-playlist-panel-renderer');
+        const panel = button.closest(isMobile ? 'ytm-engagement-panel' : 'ytd-playlist-panel-renderer');
         const current = panel && panel.querySelector(selectors.playlistCurrentVideo);
         if (!current) {
             debugLog('ERROR: Could not find current video element');
             return;
         }
         // Scroll only the list; scrollIntoView() would move the whole page too
-        const list = current.parentElement;
+        const list = isMobile ? current.closest('.engagement-panel-content-wrapper') : current.parentElement;
         const offset = current.getBoundingClientRect().top - list.getBoundingClientRect().top;
         list.scrollBy({top: offset - (list.clientHeight - current.offsetHeight) / 2, behavior: 'smooth'});
     }
@@ -228,8 +242,13 @@
     function addStyle() {
         const style = document.createElement('style');
         style.textContent = '#pytplir_btn, #pytplir_scroll_btn { border-radius: 50%; }'
-            + '#pytplir_btn:hover, #pytplir_scroll_btn:hover {'
-            + ' background: color-mix(in srgb, var(--yt-spec-text-primary, #0f0f0f) 20%, transparent); }';
+            + '@media (hover: hover) { #pytplir_btn:hover, #pytplir_scroll_btn:hover {'
+            + ' background: color-mix(in srgb, var(--yt-spec-text-primary, #0f0f0f) 20%, transparent); } }';
+        if (isMobile) {
+            // Side by side; no tooltip, as a tap would leave it stuck on screen
+            style.textContent += selectors.buttonLocation + ' { display: flex; align-items: center; }'
+                + '#pytplir_tt { display: none; }';
+        }
         document.head.appendChild(style);
     }
 
@@ -247,6 +266,8 @@
         document.addEventListener('yt-navigate-finish', addButton);
         // The playlist menu renders lazily (and may be re-rendered), so don't rely on playback to retry
         setInterval(addButton, 150);
+        // The mobile site can replace the video element, so keep checking for a new one
+        if (isMobile) setInterval(attachPlayer, 500);
         debugLog('Script initialized');
         start();
     }
@@ -303,17 +324,26 @@
     function start() {
         addButton();
         if (!playerListenersAdded) {
-            withQuery(selectors.player, true, (els) => {
-                player = els[0];
-                player.addEventListener('play', addButton);
-                player.addEventListener('play', startPolling);
-                player.addEventListener('pause', stopPolling);
-                player.addEventListener('ended', stopPolling);
-                playerListenersAdded = true;
-                debugLog('Player listeners initialized');
-                startPolling(); // Start polling immediately if already playing
-            });
+            withQuery(selectors.player, true, (els) => setPlayer(els[0]));
         }
+    }
+
+    function setPlayer(video) {
+        if (video === player) return;
+        stopPolling();
+        player = video;
+        player.addEventListener('play', addButton);
+        player.addEventListener('play', startPolling);
+        player.addEventListener('pause', stopPolling);
+        player.addEventListener('ended', stopPolling);
+        playerListenersAdded = true;
+        debugLog('Player listeners initialized');
+        startPolling(); // Start polling immediately if already playing
+    }
+
+    function attachPlayer() {
+        const video = location.pathname === '/watch' && qsaVisible(selectors.player)[0];
+        if (video) setPlayer(video);
     }
 
     // Polling loop using requestAnimationFrame - not throttled in fullscreen
@@ -347,7 +377,7 @@
 
     function isMiniplayerActive() {
         const attrs = ['miniplayer-is-active', 'miniplayer-active_', 'miniplayer-active'];
-        return attrs.some(a => ytdApp.hasAttribute(a));
+        return !!ytdApp && attrs.some(a => ytdApp.hasAttribute(a));
     }
 
     function checkTime() {
@@ -410,10 +440,12 @@
             player.pause();
             player.currentTime -= 2;
 
-            const vidNum = getVidNum()[0];
+            // On mobile the list may not exist yet; having no previous item covers the first video there
+            const vidNum = isMobile ? null : getVidNum()[0];
             if (vidNum !== '1') {
                 redirectFlag = true;
-                redirect();
+                if (isMobile) openPanelAndRedirect();
+                else redirect();
                 setTimeout(() => { redirectFlag = false; }, 1000);
             } else {
                 debugLog('Already at first video, not redirecting');
@@ -422,13 +454,28 @@
     }
 
     function getVidNum() {
-        const isMini = ytdApp.hasAttribute('miniplayer-active') || ytdApp.hasAttribute('miniplayer-active_');
+        const isMini = isMiniplayerActive();
         const sel = isMini ? selectors.playlistVideosMiniplayer : selectors.playlistVideos;
         const all = qsa(sel);
         // Don't check visibility - in fullscreen the elements exist but are hidden
         const elem = all.length > 0 ? all[0] : null;
         const text = elem ? elem.innerText : '1 / 1';
         return text.split(' / ');
+    }
+
+    // The mobile site removes the list while the playlist panel is closed, so open it first
+    function openPanelAndRedirect(triesLeft = 50) {
+        if (qs(selectors.playlistCurrentVideo)) {
+            redirect();
+        } else if (triesLeft > 0) {
+            if (triesLeft === 50) {
+                const entry = qs('ytm-playlist-panel-entry-point');
+                if (entry) entry.click();
+            }
+            setTimeout(() => openPanelAndRedirect(triesLeft - 1), 100);
+        } else {
+            debugLog('ERROR: Could not open the playlist panel');
+        }
     }
 
     function redirect() {
@@ -441,7 +488,7 @@
     }
 
     function getPreviousURL() {
-        const isMini = ytdApp.hasAttribute('miniplayer-active') || ytdApp.hasAttribute('miniplayer-active_');
+        const isMini = isMiniplayerActive();
         const ctx = isMini ? qs(selectors.miniplayerDiv) : qs(selectors.content);
         if (!ctx) return null;
 
@@ -454,13 +501,14 @@
             const unplayable = elem.querySelector('#unplayableText');
             const hidden = unplayable ? unplayable.hidden : true;
             const ts = skipUnplayable ? (elem.querySelector(selectors.timestamp) || {}).innerText : null;
+            if (isMobile && !elem.querySelector('a[href]')) { elem = elem.previousElementSibling; continue; }
             const unplayableTs = skipUnplayable && typeof ts === 'string' && !ts.includes(':');
             if (hidden && !unplayableTs) break;
             elem = elem.previousElementSibling;
         }
 
         if (!elem) return null;
-        return elem.children[0];
+        return isMobile ? elem.querySelector('a[href]') : elem.children[0];
     }
 
     function debugLog(...args) {
