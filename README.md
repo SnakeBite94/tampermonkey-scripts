@@ -9,7 +9,7 @@ Adds two buttons to the YouTube playlist panel:
 - **Autoplay order:** switches between normal and reverse autoplay, remembered per playlist.
 - **Scroll to current video:** centres the current video in the playlist.
 
-To install, create a new script in the Tampermonkey dashboard, paste in the file contents and save.
+To install, open the [raw script](https://raw.githubusercontent.com/SnakeBite94/tampermonkey-scripts/main/Play-Youtube-playlist-in-reverse-order.user.js) in a browser with Tampermonkey. Tampermonkey then updates it automatically whenever `@version` goes up.
 
 ## Credits
 
