@@ -113,6 +113,29 @@ def run_fullscreen(browser, host, **context_args):
     context.close()
 
 
+def run_theme(browser, host, dark, **context_args):
+    """The icons must stand out from the panel background in both themes."""
+    theme = "dark" if dark else "light"
+    print(f"--- {host} {theme} theme", flush=True)
+    context, page, log = new_page(browser, color_scheme=theme, **context_args)
+    # YouTube's own theme setting; 400 is dark, 0 follows the device
+    context.add_cookies([{"name": "PREF", "value": "f6=400&hl=en" if dark else "f6=80000&hl=en",
+                          "domain": ".youtube.com", "path": "/"}])
+    open_third_video(page, host)
+    page.wait_for_timeout(1500)
+    gap = page.evaluate("""() => {
+        const luma = css => { const c = css.match(/[\\d.]+/g); return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255; };
+        let el = document.querySelector('#pytplir_btn');
+        while (getComputedStyle(el).backgroundColor.match(/[\\d.]+/g).at(3) === '0') el = el.parentElement;
+        const background = luma(getComputedStyle(el).backgroundColor);
+        const icons = [getComputedStyle(document.querySelector('#pytplir_arrow_up')).fill,
+                       getComputedStyle(document.querySelector('#pytplir_scroll_btn path')).stroke];
+        return Math.min(...icons.map(icon => Math.abs(luma(icon) - background)));
+    }""")
+    check(f"{theme} theme: icons stand out from the panel (contrast {gap:.2f})", gap > 0.5)
+    context.close()
+
+
 def run(browser, name, host, **context_args):
     print(f"--- {name}", flush=True)
     mobile = host.startswith("m.")
@@ -152,6 +175,9 @@ with sync_playwright() as p:
     browser = p.chromium.launch(channel="msedge", headless=True,
                                 args=["--autoplay-policy=no-user-gesture-required", "--mute-audio"])
     phone = dict(user_agent=MOBILE_UA, viewport={"width": 412, "height": 860}, is_mobile=True, has_touch=True)
+    for host, device in (("m.youtube.com", phone), ("www.youtube.com", dict(viewport={"width": 1400, "height": 900}))):
+        for dark in (True, False):
+            run_theme(browser, host, dark, **device)
     run(browser, "mobile", "m.youtube.com", **phone)
     run_fullscreen(browser, "m.youtube.com", **phone)
     run(browser, "desktop", "www.youtube.com", viewport={"width": 1400, "height": 900})

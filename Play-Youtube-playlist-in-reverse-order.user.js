@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Play Youtube playlist in reverse order
 // @namespace    https://github.com/Dragosarus/Userscripts/
-// @version      8.2
+// @version      8.3
 // @description  Adds button for loading the previous video in a YT playlist (jQuery-free rewrite for Firefox CSP compat)
 // @author       Dragosarus (rewrite: no jQuery)
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MCA0MCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48cmVjdCB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHJ4PSI5IiBmaWxsPSIjMjEyMTIxIi8+PHBvbHlnb24gZmlsbD0iIzQwYTZmZiIgcG9pbnRzPSIxNS41LDExIDIwLjUsMTYgMTkuMSwxNy40IDE2LjUsMTQuOCAxNi41LDI5IDE0LjUsMjkgMTQuNSwxNC44IDExLjksMTcuNCAxMC41LDE2Ii8+PHBvbHlnb24gZmlsbD0iI2ZmZiIgcG9pbnRzPSIyNC41LDI5IDE5LjUsMjQgMjAuOSwyMi42IDIzLjUsMjUuMiAyMy41LDExIDI1LjUsMTEgMjUuNSwyNS4yIDI4LjEsMjIuNiAyOS41LDI0Ii8+PC9zdmc+
@@ -22,7 +22,8 @@
     const skipUnplayable = true;
 
     const activeColor = "rgb(64,166,255)";
-    const inactiveColor = "var(--yt-spec-text-primary, rgb(15,15,15))";
+    // Set by updateTheme() from the panel's background; YouTube's own colour variables are not set everywhere
+    const inactiveColor = "var(--pytplir-fg, #0f0f0f)";
     const circleColor = "rgb(144,144,144)";
     const ttBGColor = "rgb(100,100,100)";
     const ttTextColor = "rgb(237,240,243)";
@@ -244,7 +245,7 @@
         const style = document.createElement('style');
         style.textContent = '#pytplir_btn, #pytplir_scroll_btn { border-radius: 50%; }'
             + '@media (hover: hover) { #pytplir_btn:hover, #pytplir_scroll_btn:hover {'
-            + ' background: color-mix(in srgb, var(--yt-spec-text-primary, #0f0f0f) 20%, transparent); } }';
+            + ' background: color-mix(in srgb, var(--pytplir-fg, #0f0f0f) 20%, transparent); } }';
         if (isMobile) {
             // Side by side; no tooltip, as a tap would leave it stuck on screen
             style.textContent += selectors.buttonLocation + ' { display: flex; align-items: center; }'
@@ -308,7 +309,21 @@
         updateButtonState(); // the playlist may have changed even if the button already exists
     }
 
+    // Light icons on a dark panel and dark icons on a light one
+    function updateTheme() {
+        const slot = qs(selectors.buttonLocation);
+        for (let el = slot; el; el = el.parentElement) {
+            const rgba = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+            if (rgba && (rgba.length < 4 || rgba[3] > 0.5)) {
+                const luminance = (0.299 * rgba[0] + 0.587 * rgba[1] + 0.114 * rgba[2]) / 255;
+                document.documentElement.style.setProperty('--pytplir-fg', luminance < 0.5 ? '#f1f1f1' : '#0f0f0f');
+                return;
+            }
+        }
+    }
+
     function updateButtonState() {
+        updateTheme();
         const reversed = isReversed(getPlaylistId());
         for (const el of qsa('polygon[id=pytplir_arrow_up]')) {
             el.setAttribute('style', 'fill:' + (reversed ? activeColor : inactiveColor));
